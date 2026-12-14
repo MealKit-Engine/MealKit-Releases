@@ -1,0 +1,137 @@
+# Builds the engine, MealKit Manager and the tools on Windows and Linux (engine docs/DECISIONS.md "How the Manager installs",
+# 2026-12-15 releases). Nothing is published unless `publish` is set.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      engine_ref:
+        description: Engine commit, tag or branch
+        default: main
+      publish:
+        description: Create the GitHub release and update index.json
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  TOOLS: MkAudio MkRender MkUI MkQA MkFx
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, platform: windows-x64, dir: windows }
+          - { os: ubuntu-24.04, platform: linux-x64, dir: linux }
+    steps:
+      - uses: actions/checkout@v7
+        with: { repository: MealKit-Engine/MealKit, ref: "${{ inputs.engine_ref }}", path: MealKit }
+      - uses: actions/checkout@v7
+        with: { repository: MealKit-Engine/MealKit-Manager, path: tools/MealKit-Manager }
+      - uses: actions/checkout@v7
+        with: { repository: MealKit-Engine/MkAudio, path: tools/MkAudio }
+      - uses: actions/checkout@v7
+        with: { repository: MealKit-Engine/MkRender, path: tools/MkRender }
+      - uses: actions/checkout@v7
+        with: { repository: MealKit-Engine/MkUI, path: tools/MkUI }
+      - uses: actions/checkout@v7
+        with: { repository: MealKit-Engine/MkQA, path: tools/MkQA }
+      - uses: actions/checkout@v7
+        with: { repository: MealKit-Engine/MkFx, path: tools/MkFx }
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build clang libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libwayland-dev libxkbcommon-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libdbus-1-dev libudev-dev
+
+      # The engine build also downloads the pinned DXC that MkRender uses below
+      - name: Engine
+        shell: pwsh
+        working-directory: MealKit
+        run: |
+          tools/sample.ps1 sync
+          if ($IsLinux) { ./build.ps1 Editor } else { cmd /c "build.bat Editor" }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          tools/package_engine.ps1 -Out "$env:GITHUB_WORKSPACE/dist"
+
+      - name: Compiler environment
+        shell: pwsh
+        run: |
+          if ($IsLinux) { "CC=clang`nCXX=clang++" | Out-File $env:GITHUB_ENV -Append -Encoding utf8; exit 0 }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | Where-Object { $_ -match '^[^=]+=' } | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: MealKit Manager
+        shell: pwsh
+        run: |
+          cmake -S tools/MealKit-Manager -B tools/MealKit-Manager/build/${{ matrix.dir }} -G Ninja -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build tools/MealKit-Manager/build/${{ matrix.dir }}
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          tools/MealKit-Manager/scripts/package.ps1 -Out "$env:GITHUB_WORKSPACE/dist"
+
+      - name: Tools
+        shell: pwsh
+        run: |
+          $dxc = if ($IsLinux) { "$HOME/.local/share/MealKit/tools/dxc-v1.9.2609/bin/dxc" } else { "$env:LOCALAPPDATA/MealKit/tools/dxc-v1.9.2609/bin/x64/dxc.exe" }
+          $failed = @()
+          foreach ($tool in $env:TOOLS -split " ") {
+            $build = "tools/$tool/build/${{ matrix.dir }}"
+            $options = @()
+            if ($tool -eq "MkRender") { $options += "-DMKRENDER_DXC=$($dxc.Replace('\','/'))" }
+            cmake -S "tools/$tool" -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release @options
+            if ($LASTEXITCODE -eq 0) { cmake --build $build }
+            if ($LASTEXITCODE -eq 0) { MealKit/tools/package_tool.ps1 -Folder "$build/bin" -Out "$env:GITHUB_WORKSPACE/dist" }
+            if ($LASTEXITCODE -ne 0) { $failed += $tool }
+          }
+          if ($failed) { Write-Host "Failed: $failed"; exit 1 }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: MealKit-Engine/MealKit, ref: "${{ inputs.engine_ref }}", path: MealKit }
+      - uses: actions/download-artifact@v8
+        with: { path: dist, merge-multiple: true }
+      - name: Release and index
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content MealKit/VERSION -Raw).Trim()
+          $minor = $version -replace '\.\d+$', ''
+          $tag = "v$version"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "$tag already exists: bump the engine VERSION"; exit 1 }
+          $zips = @(Get-ChildItem dist -Filter *.zip)
+          foreach ($zip in $zips) {
+            $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$($zip.Name)"
+            $engines = if ($zip.Name -like "mealkit-tool-*") { $minor } else { "" }
+            MealKit/tools/release_index.ps1 -Index index.json -Zip $zip.FullName -Url $url -Engines $engines
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          gh release create $tag @($zips.FullName) --title "MealKit $version" --notes "Beta. Engine, MealKit Manager and tools for Windows x64 and Linux x64."
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git config user.name "KingProtea99"
+          git config user.email "kingprotea99@gmail.com"
+          git commit -am "Index: $tag"
+          git push
