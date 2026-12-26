@@ -2,7 +2,7 @@
 
 Downloads for [MealKit](https://github.com/MealKit-Engine/MealKit): the engine, MkManager and the tools (MkAudio, MkRender, MkUI, MkQA, MkFx), for Windows x64 and Linux x64. The builds are attached to this repository's [Releases](../../releases); `index.json` is the list MkManager reads.
 
-Nothing has been released yet.
+The newest version is on the [Releases](../../releases) page; most people start with MkManager from the [download page](https://mealkit-engine.github.io/download/), which installs the rest.
 
 ## Making a release
 
