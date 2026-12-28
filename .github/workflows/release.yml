@@ -181,7 +181,13 @@ jobs:
           if ($LASTEXITCODE -eq 0) { Write-Host "$tag already exists: bump the engine VERSION"; exit 1 }
           # What changed since the newest release everyone got
           $since = [string](gh release view --json publishedAt --jq '.publishedAt[:10]' 2> $null)
-          MealKit/tools/release_notes.ps1 -Out release-notes.md -Since $since
+          # and without what its notes already told, which counts when both come out on one day
+          $before = @{}
+          if ($since) {
+            gh release download --pattern release-notes.md --output before-notes.md # releases up to 0.9.63 have none
+            if ($LASTEXITCODE -eq 0) { $before = @{ Before = "before-notes.md" } }
+          }
+          MealKit/tools/release_notes.ps1 -Out release-notes.md -Since $since @before
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $notes = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/release-notes.md"
           $zips = @(Get-ChildItem dist -Filter *.zip)
