@@ -12,6 +12,15 @@ on:
         description: Create the GitHub release and update index.json
         type: boolean
         default: false
+      channel:
+        description: Who gets it. preview is only offered to people who asked for preview versions
+        type: choice
+        options: [stable, preview]
+        default: stable
+      promote:
+        description: Only make this preview release (like 0.9.72) everyone's. Builds nothing
+        type: string
+        default: ""
       ignore_macos:
         description: Publish although the newest macOS run of a repository is not green
         type: boolean
@@ -28,7 +37,7 @@ jobs:
   # repository must be green. One that failed for want of a machine is started again by its macOS retry workflow, or by hand
   macos:
     name: macOS is green
-    if: inputs.publish && !inputs.ignore_macos
+    if: inputs.publish && !inputs.ignore_macos && inputs.promote == ''
     runs-on: ubuntu-24.04
     steps:
       - env:
@@ -44,6 +53,7 @@ jobs:
 
   build:
     name: ${{ matrix.platform }}
+    if: inputs.promote == ''
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -161,22 +171,56 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          MEALKIT_INDEX_KEY: ${{ secrets.MEALKIT_INDEX_KEY }} # signs the index (MealKit tools/release_index.ps1 -NewKey); without it the index stays unsigned
         run: |
           $version = (Get-Content MealKit/VERSION -Raw).Trim()
           $minor = $version -replace '\.\d+$', ''
           $tag = "v$version"
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) { Write-Host "$tag already exists: bump the engine VERSION"; exit 1 }
+          # What changed since the newest release everyone got
+          $since = [string](gh release view --json publishedAt --jq '.publishedAt[:10]' 2> $null)
+          MealKit/tools/release_notes.ps1 -Out release-notes.md -Since $since
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $notes = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/release-notes.md"
           $zips = @(Get-ChildItem dist -Filter *.zip)
           foreach ($zip in $zips) {
             $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$($zip.Name)"
             $engines = if ($zip.Name -like "mealkit-tool-*") { $minor } else { "" }
-            MealKit/tools/release_index.ps1 -Index index.json -Zip $zip.FullName -Url $url -Engines $engines
+            MealKit/tools/release_index.ps1 -Index index.json -Zip $zip.FullName -Url $url -Engines $engines -Notes $notes -Channel $env:CHANNEL
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
-          gh release create $tag @($zips.FullName) --title "MealKit $version" --notes "Beta. Engine, MkManager and tools for Windows x64 and Linux x64."
+          $kind = if ($env:CHANNEL -eq "preview") { "--prerelease" } else { "--latest" }
+          gh release create $tag @($zips.FullName) release-notes.md $kind --title "MealKit $version" --notes "Beta. Engine, MkManager and tools for Windows x64 and Linux x64. What changed is in release-notes.md."
           if ($LASTEXITCODE -ne 0) { exit 1 }
           git config user.name "KingProtea99"
           git config user.email "kingprotea99@gmail.com"
-          git commit -am "Index: $tag"
+          git commit -m "Index: $tag ($env:CHANNEL)" index.json
+          git push
+
+  promote:
+    name: Promote a preview
+    if: inputs.promote != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: MealKit-Engine/MealKit, ref: "${{ inputs.engine_ref }}", path: MealKit }
+      - name: Release and index
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROMOTE: ${{ inputs.promote }}
+          MEALKIT_INDEX_KEY: ${{ secrets.MEALKIT_INDEX_KEY }}
+        run: |
+          MealKit/tools/release_index.ps1 -Index index.json -Promote $env:PROMOTE
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          gh release edit "v$env:PROMOTE" --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git config user.name "KingProtea99"
+          git config user.email "kingprotea99@gmail.com"
+          git commit -m "Index: v$env:PROMOTE is everyone's" index.json
           git push
