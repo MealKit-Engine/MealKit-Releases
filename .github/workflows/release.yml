@@ -68,6 +68,8 @@ jobs:
         with: { repository: MealKit-Engine/MkFx, path: tools/MkFx }
       - uses: actions/checkout@v7
         with: { repository: MealKit-Engine/MealKit-MCP, path: tools/MealKit-MCP }
+      - uses: actions/checkout@v7 # its manual goes into MealKit-MCP
+        with: { repository: MealKit-Engine/MealKit-Docs, path: MealKit-Docs }
 
       # Windows: compile through sccache (the engine's cmake/MealKit.cmake adjusts MSVC's flags for it)
       - uses: mozilla-actions/sccache-action@v0.0.11
@@ -132,7 +134,7 @@ jobs:
       - name: MealKit-MCP
         shell: pwsh
         run: |
-          node tools/MealKit-MCP/scripts/stage.mjs "$env:RUNNER_TEMP/MealKit-MCP"
+          node tools/MealKit-MCP/scripts/stage.mjs "$env:RUNNER_TEMP/MealKit-MCP" MealKit-Docs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           MealKit/tools/package_tool.ps1 -Folder "$env:RUNNER_TEMP/MealKit-MCP" -Out "$env:GITHUB_WORKSPACE/dist"
 
