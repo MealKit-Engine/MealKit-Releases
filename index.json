@@ -1,5 +1,5 @@
 {
-  "signature": "K1o1g+S+S7aODUw0zi6QOJMcpIMR21dYK2zmQ24MB5ZApN9/1II0APfDhckGGtKgehDQoNLmrxrpVB+5BXOGD5fErWov6a7zHqUFUJ8QoxVcfPlAGTFFgd+M7LVydP/mwqYY7OlirOmOCLM7iqm9xhahd2t8Fe63A9kHtYdafZLqVGpwJGc3JekiW+rwVmFK/9LFdQ+RqqtH9586sWQHDlL/bTwwLCxwFCxQcwLmsxQ2KN59BFnKeJVfKAnrmPimYu+dfwS5/nRQXLmyxtm1Z1vGFqDUBmV1Hs2SCkO+9tNksEgbmzRRTRQGYaZp/buEOiA7Ny6/zAYHar/2qrKtdD5BnERpnndCjVNs1QFYn+p6Bcrtcbv1ZXJE4DHJcGiJvd2jTGy7N51cGhHWR8X2GBlxqyfW6S6o1OrwROtr2CzCa5O7eX3U3DGxoOCRYiylfvdTW3B7Ff8AK3dnMgCdDk24TY8bZfdnEWIXqGYDaD16cPmalf6P89oivp1Hvxa7",
+  "signature": "JS3lrqENbaQGfedvYoNULfb99E578gr1KrqgOKUjpsAbzdoOLuOwDUdooTLCc8VSvgIHge1WNYNtrlG+/cldc2r/0tzEmBVgQxERn0fMAU5H88a93qh2XNunHjJ+2PdUXx5Jn2wqEXjnAVIXPT194hSMGyR1OTcgUwW1rKnLLBs5veeRrUQDOvMIZvtP5JP81S/G051Ijg9tt/l20rI7MfPj3PI+IrbBH9nV7JpT1tsR2gYH0D6/3QScL2F7wb6j1gG8IdGTYjCilzi/hHb7ynVn5fyCsDCuErJq7jnQtmSSqub9G/isEhLm5YdBf75LcJE4v7yhp5rDwIbUIY7Pqlkp4b5QPNW7aSqS7DsYmtFXD5oW1v6IkkSHLjMz8W1vk8E9tr2qU5OOBGjY52KAjPdgN0RbI0nCO9bA4dlkNq6YWKhUSjSCW6/UttSOutJ7cSFheRYJwOnRYjgMKpTy8qgrRhfllOdI9yaIci+ZGTAkzraz4YF5B1YlnwTvE1aV",
   "format": 1,
   "manager": [
     {
@@ -314,5 +314,44 @@
         "0.9"
       ]
     }
-  ]
+  ],
+  "preview": {
+    "manager": [
+      {
+        "version": "0.14.0",
+        "platform": "linux-x64",
+        "url": "https://github.com/MealKit-Engine/MealKit-Releases/releases/download/v0.9.73/mkmanager-0.14.0-linux-x64.zip",
+        "size": 6347412,
+        "sha256": "05b4f08df673034db244b855b807675fb7af42fb97537e7dbee1d2f2f89e7698",
+        "notes": "https://github.com/MealKit-Engine/MealKit-Releases/releases/download/v0.9.73/release-notes.md"
+      },
+      {
+        "version": "0.14.0",
+        "platform": "windows-x64",
+        "url": "https://github.com/MealKit-Engine/MealKit-Releases/releases/download/v0.9.73/mkmanager-0.14.0-windows-x64.zip",
+        "size": 5757150,
+        "sha256": "054f642407725db4958adb376b0b5476035155d8e467174bfd80df5fbe8d9894",
+        "notes": "https://github.com/MealKit-Engine/MealKit-Releases/releases/download/v0.9.73/release-notes.md"
+      }
+    ],
+    "engines": [
+      {
+        "version": "0.9.73",
+        "platform": "linux-x64",
+        "url": "https://github.com/MealKit-Engine/MealKit-Releases/releases/download/v0.9.73/mealkit-engine-0.9.73-linux-x64.zip",
+        "size": 96015965,
+        "sha256": "94e2f9390bfc7300a414be1faf875938b1a07d62af8498a1f2ff3962df9810e9",
+        "notes": "https://github.com/MealKit-Engine/MealKit-Releases/releases/download/v0.9.73/release-notes.md"
+      },
+      {
+        "version": "0.9.73",
+        "platform": "windows-x64",
+        "url": "https://github.com/MealKit-Engine/MealKit-Releases/releases/download/v0.9.73/mealkit-engine-0.9.73-windows-x64.zip",
+        "size": 54074524,
+        "sha256": "7ed538075ba6c75f747bcc3fa1077b74bcaf40e35013014fba2e71d10e2a1355",
+        "notes": "https://github.com/MealKit-Engine/MealKit-Releases/releases/download/v0.9.73/release-notes.md"
+      }
+    ],
+    "tools": []
+  }
 }
