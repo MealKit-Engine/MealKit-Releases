@@ -12,6 +12,10 @@ on:
         description: Create the GitHub release and update index.json
         type: boolean
         default: false
+      ignore_macos:
+        description: Publish although the newest macOS run of a repository is not green
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,6 +24,24 @@ env:
   TOOLS: MkAudio MkRender MkUI MkQA MkFx
 
 jobs:
+  # Pull requests don't wait for a Mac (engine docs/DECISIONS.md 2026-12-28), so a release does: the newest macOS run on main of every
+  # repository must be green. One that failed for want of a machine is started again by its macOS retry workflow, or by hand
+  macos:
+    name: macOS is green
+    if: inputs.publish && !inputs.ignore_macos
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bad=0
+          for repo in MealKit MealKit-Contract MkKit MkManager $TOOLS; do
+            run=$(gh api "repos/MealKit-Engine/$repo/actions/workflows/macos.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.conclusion // .status) \(.html_url)"')
+            echo "$repo: $run"
+            case "$run" in "success "*) ;; *) echo "::error::$repo: macOS is not green: $run"; bad=1 ;; esac
+          done
+          exit $bad
+
   build:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
@@ -122,8 +144,8 @@ jobs:
 
   publish:
     name: Publish
-    needs: build
-    if: inputs.publish
+    needs: [macos, build]
+    if: ${{ !cancelled() && inputs.publish && needs.build.result == 'success' && (needs.macos.result == 'success' || inputs.ignore_macos) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
