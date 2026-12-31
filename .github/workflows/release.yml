@@ -51,8 +51,32 @@ jobs:
           done
           exit $bad
 
+  # One commit of every repository for all jobs: main moves on while they wait for a runner, and a release must not mix two states
+  pin:
+    name: Pin the commits
+    if: inputs.promote == ''
+    runs-on: ubuntu-24.04
+    outputs:
+      refs: ${{ steps.pin.outputs.refs }}
+    steps:
+      - id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINE_REF: ${{ inputs.engine_ref }}
+        run: |
+          refs='{}'
+          for repo in MealKit MkManager $TOOLS MealKit-MCP MealKit-Docs; do
+            ref=main
+            if [ "$repo" = MealKit ]; then ref="$ENGINE_REF"; fi
+            sha=$(gh api "repos/MealKit-Engine/$repo/commits/$ref" --jq .sha)
+            echo "$repo $sha"
+            refs=$(jq -c --arg k "${repo//-/_}" --arg v "$sha" '. + {($k): $v}' <<< "$refs")
+          done
+          echo "refs=$refs" >> "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.platform }}
+    needs: pin
     if: inputs.promote == ''
     runs-on: ${{ matrix.os }}
     strategy:
@@ -63,23 +87,23 @@ jobs:
           - { os: ubuntu-24.04, platform: linux-x64, dir: linux }
     steps:
       - uses: actions/checkout@v7
-        with: { repository: MealKit-Engine/MealKit, ref: "${{ inputs.engine_ref }}", path: MealKit }
+        with: { repository: MealKit-Engine/MealKit, ref: "${{ fromJSON(needs.pin.outputs.refs).MealKit }}", path: MealKit }
       - uses: actions/checkout@v7
-        with: { repository: MealKit-Engine/MkManager, path: tools/MkManager }
+        with: { repository: MealKit-Engine/MkManager, ref: "${{ fromJSON(needs.pin.outputs.refs).MkManager }}", path: tools/MkManager }
       - uses: actions/checkout@v7
-        with: { repository: MealKit-Engine/MkAudio, path: tools/MkAudio }
+        with: { repository: MealKit-Engine/MkAudio, ref: "${{ fromJSON(needs.pin.outputs.refs).MkAudio }}", path: tools/MkAudio }
       - uses: actions/checkout@v7
-        with: { repository: MealKit-Engine/MkRender, path: tools/MkRender }
+        with: { repository: MealKit-Engine/MkRender, ref: "${{ fromJSON(needs.pin.outputs.refs).MkRender }}", path: tools/MkRender }
       - uses: actions/checkout@v7
-        with: { repository: MealKit-Engine/MkUI, path: tools/MkUI }
+        with: { repository: MealKit-Engine/MkUI, ref: "${{ fromJSON(needs.pin.outputs.refs).MkUI }}", path: tools/MkUI }
       - uses: actions/checkout@v7
-        with: { repository: MealKit-Engine/MkQA, path: tools/MkQA }
+        with: { repository: MealKit-Engine/MkQA, ref: "${{ fromJSON(needs.pin.outputs.refs).MkQA }}", path: tools/MkQA }
       - uses: actions/checkout@v7
-        with: { repository: MealKit-Engine/MkFx, path: tools/MkFx }
+        with: { repository: MealKit-Engine/MkFx, ref: "${{ fromJSON(needs.pin.outputs.refs).MkFx }}", path: tools/MkFx }
       - uses: actions/checkout@v7
-        with: { repository: MealKit-Engine/MealKit-MCP, path: tools/MealKit-MCP }
+        with: { repository: MealKit-Engine/MealKit-MCP, ref: "${{ fromJSON(needs.pin.outputs.refs).MealKit_MCP }}", path: tools/MealKit-MCP }
       - uses: actions/checkout@v7 # its manual goes into MealKit-MCP
-        with: { repository: MealKit-Engine/MealKit-Docs, path: MealKit-Docs }
+        with: { repository: MealKit-Engine/MealKit-Docs, ref: "${{ fromJSON(needs.pin.outputs.refs).MealKit_Docs }}", path: MealKit-Docs }
 
       # Windows: compile through sccache (the engine's cmake/MealKit.cmake adjusts MSVC's flags for it)
       - uses: mozilla-actions/sccache-action@v0.0.11
@@ -162,9 +186,52 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
+      # The engine package as somebody who installed it gets it: a new project in another folder, built with the engine's built libraries
+      - name: Try the engine package
+        shell: pwsh
+        run: |
+          $try = Join-Path $env:RUNNER_TEMP "try"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::ExtractToDirectory((Get-ChildItem dist -Filter "mealkit-engine-*.zip").FullName, "$try/engine")
+          & "$try/engine/tools/new_project.ps1" -Name TryGame -Path "$try/games"
+          $project = "$try/games/TryGame"
+          $summary = @()
+          foreach ($config in @("Release", "Export") + @(if ($IsLinux) { "Headless" })) {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            if ($IsLinux) { pwsh -NoProfile -File "$project/build.ps1" $config *>&1 | Tee-Object "$try/$config.log" } else { & "$project/build.bat" $config *>&1 | Tee-Object "$try/$config.log" }
+            if ($LASTEXITCODE -ne 0) { Write-Host "::error::$config of a new project failed"; exit 1 }
+            if (-not (Select-String "$try/$config.log" -Pattern "Using the engine's built libraries" -SimpleMatch -Quiet)) { Write-Host "::error::$config compiled the engine: its built libraries didn't fit"; exit 1 }
+            $summary += "$config $([int]$clock.Elapsed.TotalSeconds) s"
+          }
+          $headless = Join-Path $project "build/${{ matrix.dir }}/Release/bin/TryGame_headless$(if (-not $IsLinux) { '.exe' })"
+          Push-Location $project
+          & $headless --check-files
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { Write-Host "::error::the new project's headless game ended with $code"; exit 1 }
+          $sizes = Get-ChildItem dist -Filter *.zip | ForEach-Object { "$($_.Name) $([math]::Round($_.Length / 1MB)) MB" }
+          Write-Host "::notice::${{ matrix.platform }}: $($summary -join ', '); $($sizes -join ', ')"
+
+      # A window that is still open after 10 seconds has found its libraries, fonts and driver
+      - name: Try MkManager and the tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb mesa-vulkan-drivers
+          bad=0
+          for zip in dist/mkmanager-*.zip dist/mealkit-tool-Mk*.zip; do
+            dir="$RUNNER_TEMP/tools/$(basename "$zip" .zip)"
+            mkdir -p "$dir" && unzip -q "$zip" -d "$dir"
+            rm -f "$dir/SETUP" # MkManager would install itself
+            name=$(basename "$zip" | sed -E 's/^mealkit-tool-//; s/^mkmanager/MkManager/; s/-[0-9].*//')
+            code=0
+            (cd "$dir" && timeout 10 xvfb-run -a "./$name") > "$dir.log" 2>&1 || code=$?
+            if [ $code = 124 ]; then echo "$name starts"; else echo "::error::$name ended with $code"; tail -20 "$dir.log"; bad=1; fi
+          done
+          exit $bad
+
   publish:
     name: Publish
-    needs: [macos, build]
+    needs: [macos, pin, build]
     if: ${{ !cancelled() && inputs.publish && needs.build.result == 'success' && (needs.macos.result == 'success' || inputs.ignore_macos) }}
     runs-on: ubuntu-24.04
     permissions:
@@ -172,7 +239,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
-        with: { repository: MealKit-Engine/MealKit, ref: "${{ inputs.engine_ref }}", path: MealKit }
+        with: { repository: MealKit-Engine/MealKit, ref: "${{ fromJSON(needs.pin.outputs.refs).MealKit }}", path: MealKit }
       - uses: actions/download-artifact@v8
         with: { path: dist, merge-multiple: true }
       - name: Release and index
