@@ -103,7 +103,15 @@ jobs:
           tools/sample.ps1 sync
           if ($IsLinux) { ./build.ps1 Editor } else { cmd /c "build.bat Editor" }
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # The engine's libraries for a game's own builds, so a first export doesn't compile the engine (MealKit cmake/MealKitLibs.cmake)
+          if (Test-Path cmake/MealKitLibs.cmake) { # an older engine_ref has none
+            foreach ($libs in @("LibsRelease", "LibsExport") + @(if ($IsLinux) { "LibsHeadless" })) {
+              if ($IsLinux) { ./build.ps1 $libs } else { cmd /c "build.bat $libs" }
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+            }
+          }
           tools/package_engine.ps1 -Out "$env:GITHUB_WORKSPACE/dist"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Compiler environment
         shell: pwsh
