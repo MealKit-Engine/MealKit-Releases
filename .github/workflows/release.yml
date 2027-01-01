@@ -265,7 +265,7 @@ jobs:
             MealKit/tools/release_index.ps1 -Index index.json -Zip $zip.FullName -Url $url -Engines $engines -Notes $notes -Channel preview
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
-          gh release create $tag @($zips.FullName) release-notes.md --prerelease --title "MealKit $version" --notes "Beta. Engine, MkManager and tools for Windows x64 and Linux x64. What changed is in release-notes.md."
+          gh release create $tag @($zips.FullName) release-notes.md --prerelease --title "MealKit Engine $version" --notes "Beta. Engine, MkManager and tools for Windows x64 and Linux x64. What changed is in release-notes.md."
           if ($LASTEXITCODE -ne 0) { exit 1 }
           git config user.name "KingProtea99"
           git config user.email "kingprotea99@gmail.com"
