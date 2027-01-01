@@ -1,30 +1,19 @@
 # Builds the engine, MkManager and the tools on Windows and Linux (engine docs/DECISIONS.md "How the Manager installs",
-# 2026-12-15 releases). Nothing is published unless `publish` is set.
+# 2026-12-15 releases). Previews come out on the 1st and 15th, and on the 15th the preview before becomes everyone's
+# (README "Schedule").
 name: Release
 
 on:
   workflow_dispatch:
     inputs:
+      kind:
+        description: "preview: build and publish one. release: make the newest preview everyone's. build: only build"
+        type: choice
+        options: [build, preview, release]
+        default: build
       engine_ref:
         description: Engine commit, tag or branch
         default: main
-      publish:
-        description: Create the GitHub release and update index.json
-        type: boolean
-        default: false
-      channel:
-        description: Who gets it. preview is only offered to people who asked for preview versions
-        type: choice
-        options: [stable, preview]
-        default: stable
-      promote:
-        description: Only make this preview release (like 0.9.72) everyone's. Builds nothing
-        type: string
-        default: ""
-      ignore_macos:
-        description: Publish although the newest macOS run of a repository is not green
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -33,28 +22,33 @@ env:
   TOOLS: MkAudio MkRender MkUI MkQA MkFx
 
 jobs:
-  # Pull requests don't wait for a Mac (engine docs/DECISIONS.md 2026-12-28), so a release does: the newest macOS run on main of every
-  # repository must be green. One that failed for want of a machine is started again by its macOS retry workflow, or by hand
-  macos:
-    name: macOS is green
-    if: inputs.publish && !inputs.ignore_macos && inputs.promote == ''
+  # Nothing goes out unless the newest Linux and Windows tests (ci.yml) and Mac tests (macos.yml) on main of every repository
+  # are green. Pull requests don't wait for them, so this does. A Mac run that got no machine is started again by its macOS
+  # retry workflow, or by hand
+  tests:
+    name: Tests are green
+    if: inputs.kind == 'preview'
     runs-on: ubuntu-24.04
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           bad=0
-          for repo in MealKit MealKit-Contract MkKit MkManager $TOOLS; do
-            run=$(gh api "repos/MealKit-Engine/$repo/actions/workflows/macos.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.conclusion // .status) \(.html_url)"')
-            echo "$repo: $run"
-            case "$run" in "success "*) ;; *) echo "::error::$repo: macOS is not green: $run"; bad=1 ;; esac
+          for repo in MealKit MealKit-Contract MkKit MkManager $TOOLS MealKit-MCP; do
+            workflows="ci macos"
+            if [ "$repo" = MealKit-MCP ]; then workflows=ci; fi # Node scripts, no Mac tests
+            for workflow in $workflows; do
+              run=$(gh api "repos/MealKit-Engine/$repo/actions/workflows/$workflow.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.conclusion // .status) \(.html_url)"')
+              echo "$repo $workflow: $run"
+              case "$run" in "success "*) ;; *) echo "::error::$repo: $workflow is not green: $run"; bad=1 ;; esac
+            done
           done
           exit $bad
 
   # One commit of every repository for all jobs: main moves on while they wait for a runner, and a release must not mix two states
   pin:
     name: Pin the commits
-    if: inputs.promote == ''
+    if: inputs.kind != 'release'
     runs-on: ubuntu-24.04
     outputs:
       refs: ${{ steps.pin.outputs.refs }}
@@ -77,7 +71,7 @@ jobs:
   build:
     name: ${{ matrix.platform }}
     needs: pin
-    if: inputs.promote == ''
+    if: inputs.kind != 'release'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -231,8 +225,8 @@ jobs:
 
   publish:
     name: Publish
-    needs: [macos, pin, build]
-    if: ${{ !cancelled() && inputs.publish && needs.build.result == 'success' && (needs.macos.result == 'success' || inputs.ignore_macos) }}
+    needs: [tests, pin, build]
+    if: inputs.kind == 'preview'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -246,7 +240,6 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ inputs.channel }}
           MEALKIT_INDEX_KEY: ${{ secrets.MEALKIT_INDEX_KEY }} # signs the index (MealKit tools/release_index.ps1 -NewKey); without it the index stays unsigned
         run: |
           $version = (Get-Content MealKit/VERSION -Raw).Trim()
@@ -269,20 +262,21 @@ jobs:
           foreach ($zip in $zips) {
             $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$($zip.Name)"
             $engines = if ($zip.Name -like "mealkit-tool-*") { $minor } else { "" }
-            MealKit/tools/release_index.ps1 -Index index.json -Zip $zip.FullName -Url $url -Engines $engines -Notes $notes -Channel $env:CHANNEL
+            MealKit/tools/release_index.ps1 -Index index.json -Zip $zip.FullName -Url $url -Engines $engines -Notes $notes -Channel preview
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
-          $kind = if ($env:CHANNEL -eq "preview") { "--prerelease" } else { "--latest" }
-          gh release create $tag @($zips.FullName) release-notes.md $kind --title "MealKit $version" --notes "Beta. Engine, MkManager and tools for Windows x64 and Linux x64. What changed is in release-notes.md."
+          gh release create $tag @($zips.FullName) release-notes.md --prerelease --title "MealKit $version" --notes "Beta. Engine, MkManager and tools for Windows x64 and Linux x64. What changed is in release-notes.md."
           if ($LASTEXITCODE -ne 0) { exit 1 }
           git config user.name "KingProtea99"
           git config user.email "kingprotea99@gmail.com"
-          git commit -m "Index: $tag ($env:CHANNEL)" index.json
+          git commit -m "Index: $tag (preview)" index.json
           git push
 
-  promote:
-    name: Promote a preview
-    if: inputs.promote != ''
+  # Builds nothing: the files people have tried as a preview become everyone's. Only the newest preview can, since the index
+  # keeps one preview of each tool
+  release:
+    name: Release the newest preview
+    if: inputs.kind == 'release'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -294,14 +288,19 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          PROMOTE: ${{ inputs.promote }}
           MEALKIT_INDEX_KEY: ${{ secrets.MEALKIT_INDEX_KEY }}
         run: |
-          MealKit/tools/release_index.ps1 -Index index.json -Promote $env:PROMOTE
+          $all = @(gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json)
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          gh release edit "v$env:PROMOTE" --prerelease=false --latest
+          $newest = $all | Where-Object { -not $_.draft } | Sort-Object { [version]$_.tag_name.Substring(1) } | Select-Object -Last 1
+          if (-not $newest.prerelease) { Write-Host "::error::$($newest.tag_name) is everyone's already: there is no newer preview"; exit 1 }
+          $version = $newest.tag_name.Substring(1)
+          Write-Host "::notice::Releasing $version"
+          MealKit/tools/release_index.ps1 -Index index.json -Promote $version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          gh release edit "v$version" --prerelease=false --latest
           if ($LASTEXITCODE -ne 0) { exit 1 }
           git config user.name "KingProtea99"
           git config user.email "kingprotea99@gmail.com"
-          git commit -m "Index: v$env:PROMOTE is everyone's" index.json
+          git commit -m "Index: v$version is everyone's" index.json
           git push

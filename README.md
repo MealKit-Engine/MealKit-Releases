@@ -4,17 +4,29 @@ Downloads for [MealKit](https://github.com/MealKit-Engine/MealKit): the engine, 
 
 The newest version is on the [Releases](../../releases) page; most people start with MkManager from the [download page](https://mealkit-engine.github.io/download/), which installs the rest.
 
+## Schedule
+
+Dates in Korea time.
+
+| When | What |
+|---|---|
+| 1st of each month | a preview |
+| 15th of each month | the preview of the 1st becomes everyone's release, then a new preview |
+
+The owner approved these in advance, as long as the Linux, Windows and Mac tests are green. A release outside this schedule, and version 1.0, each need the owner's yes. A preview with a serious fault is not released: a fixed preview goes out first.
+
 ## Making a release
 
-Actions > **Release** > Run workflow.
+Actions > **Release** > Run workflow, and pick `kind`:
 
-- `publish` off (default): builds every package and keeps them as workflow artifacts.
-- `publish` on: also creates the release `v<engine VERSION>` and updates `index.json`. An existing version is never overwritten.
-  It stops when the newest macOS run on `main` of the engine, MkManager, MkKit, MealKit-Contract or a tool isn't green, since pull requests don't wait for a Mac. `ignore_macos` publishes anyway.
-- `channel` preview: the release goes into the `preview` part of `index.json`. MkManager (0.13 and later) offers it only to people who turned on Settings > "Get preview versions".
-  When it holds up, run the workflow again with `promote` set to its version (nothing is built): the same files become everyone's.
+- `preview`: builds and publishes `v<engine VERSION>` as a preview. MkManager offers it only to people who turned on Settings > "Get preview versions". It stops unless the newest Linux, Windows and Mac tests on `main` of every repository are green, and it never overwrites a version.
+- `release`: makes the newest preview everyone's. Nothing is built.
+- `build` (default): builds every package and keeps them as workflow artifacts. Publishes nothing.
+
+Before a preview the engine `VERSION` must be higher than the last one published. Afterwards tag the engine's version commit (MealKit `tag.yml`).
+
 - `release-notes.md` is made from the engine's changelog and attached to the release; MkManager shows it under "What's new".
 - With the repository secret `MEALKIT_INDEX_KEY` the index is signed. Make the key with `tools/release_index.ps1 -NewKey <file>` in MealKit and put the public key it prints into `$indexKeys` in MkManager's `scripts/install.ps1`; from that Manager on an index without a valid signature is refused, so keep a copy of the key somewhere safe. After an edit of `index.json` by hand, sign it again with `-Sign`.
-- The engine's changelog entries are collected first: `tools/changelog.ps1` in MealKit, in the pull request that raises `VERSION`.
+- Waiting changelog entries (MealKit `docs/changelog/`) are part of the notes already; `tools/changelog.ps1` can collect them at any time.
 
 The Linux packages are built on Ubuntu 24.04, so they need its glibc or newer.
