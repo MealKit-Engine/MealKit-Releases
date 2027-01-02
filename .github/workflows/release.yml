@@ -228,7 +228,7 @@ jobs:
   upgrade:
     name: Projects of published releases upgrade
     needs: pin
-    if: inputs.kind == 'preview'
+    if: inputs.kind != 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:

@@ -21,7 +21,7 @@ Actions > **Release** > Run workflow, and pick `kind`:
 
 - `preview`: builds and publishes `v<engine VERSION>` as a preview. MkManager offers it only to people who turned on Settings > "Get preview versions". It stops unless the newest Linux, Windows and Mac tests on `main` of every repository are green, and it never overwrites a version. Nothing is published either unless projects made with everyone's release and with the newest preview upgrade to the new engine, build and play their replays (the "upgrade" job, MealKit `tools/upgrade_test.ps1`, Linux).
 - `release`: makes the newest preview everyone's. Nothing is built.
-- `build` (default): builds every package and keeps them as workflow artifacts. Publishes nothing.
+- `build` (default): builds every package, runs the upgrade job and keeps the packages as workflow artifacts. Publishes nothing.
 
 Before a preview the engine `VERSION` must be higher than the last one published. Afterwards tag the engine's version commit (MealKit `tag.yml`).
 
