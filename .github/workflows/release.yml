@@ -223,9 +223,38 @@ jobs:
           done
           exit $bad
 
+  # No preview goes out unless projects made with the release everyone has and with the newest preview upgrade to the engine being
+  # released, build and play their replays (MealKit tools/upgrade_test.ps1; engine docs/ROADMAP.md "1.0 checklist" Q3). Linux only
+  upgrade:
+    name: Projects of published releases upgrade
+    needs: pin
+    if: inputs.kind == 'preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7 # index.json: the releases that are out
+        with: { path: Releases }
+      - uses: actions/checkout@v7
+        with: { repository: MealKit-Engine/MealKit, ref: "${{ fromJSON(needs.pin.outputs.refs).MealKit }}", path: MealKit }
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build clang libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libwayland-dev libxkbcommon-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libdbus-1-dev libudev-dev
+      - name: Upgrade test
+        shell: pwsh
+        run: |
+          $env:CC = "clang"; $env:CXX = "clang++"
+          MealKit/tools/upgrade_test.ps1 -Index Releases/index.json
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: upgrade-test-logs
+          path: MealKit/build/upgrade-test/
+
   publish:
     name: Publish
-    needs: [tests, pin, build]
+    needs: [tests, pin, build, upgrade]
     if: inputs.kind == 'preview'
     runs-on: ubuntu-24.04
     permissions:
