@@ -14,6 +14,9 @@ on:
       engine_ref:
         description: Engine commit, tag or branch
         default: main
+      pins:
+        description: "Take these tools at a commit instead of main, as Repo=full-sha separated by spaces (when a main is ahead of the engine)"
+        default: ""
 
 permissions:
   contents: read
@@ -32,13 +35,17 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
+          PINS: ${{ inputs.pins }}
         run: |
           bad=0
           for repo in MealKit MealKit-Contract MkKit MkManager $TOOLS MealKit-MCP; do
             workflows="ci macos"
             if [ "$repo" = MealKit-MCP ]; then workflows=ci; fi # Node scripts, no Mac tests
             for workflow in $workflows; do
-              run=$(gh api "repos/MealKit-Engine/$repo/actions/workflows/$workflow.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.conclusion // .status) \(.html_url)"')
+              # a pinned repository is checked at the commit that is built, not at its main
+              query="branch=main"
+              for pin in $PINS; do if [ "${pin%%=*}" = "$repo" ]; then query="head_sha=${pin#*=}"; fi; done
+              run=$(gh api "repos/MealKit-Engine/$repo/actions/workflows/$workflow.yml/runs?$query&per_page=1" --jq '.workflow_runs[0] | "\(.conclusion // .status) \(.html_url)"')
               echo "$repo $workflow: $run"
               case "$run" in "success "*) ;; *) echo "::error::$repo: $workflow is not green: $run"; bad=1 ;; esac
             done
@@ -57,11 +64,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ENGINE_REF: ${{ inputs.engine_ref }}
+          PINS: ${{ inputs.pins }}
         run: |
           refs='{}'
           for repo in MealKit MkManager $TOOLS MealKit-MCP MealKit-Docs; do
             ref=main
             if [ "$repo" = MealKit ]; then ref="$ENGINE_REF"; fi
+            for pin in $PINS; do if [ "${pin%%=*}" = "$repo" ]; then ref="${pin#*=}"; fi; done
             sha=$(gh api "repos/MealKit-Engine/$repo/commits/$ref" --jq .sha)
             echo "$repo $sha"
             refs=$(jq -c --arg k "${repo//-/_}" --arg v "$sha" '. + {($k): $v}' <<< "$refs")

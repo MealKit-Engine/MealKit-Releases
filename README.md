@@ -20,6 +20,7 @@ The owner approved these in advance, as long as the Linux, Windows and Mac tests
 Actions > **Release** > Run workflow, and pick `kind`:
 
 - `preview`: builds and publishes `v<engine VERSION>` as a preview. MkManager offers it only to people who turned on Settings > "Get preview versions". It stops unless the newest Linux, Windows and Mac tests on `main` of every repository are green, and it never overwrites a version. Nothing is published either unless projects made with everyone's release and with the newest preview upgrade to the new engine, build and play their replays (the "upgrade" job, MealKit `tools/upgrade_test.ps1`, Linux).
+- `pins` (with `preview` or `build`): tools to take at a tested commit instead of `main`, such as `MkRender=<full sha>`, when a tool's `main` already holds work for a later engine.
 - `release`: makes the newest preview everyone's. Nothing is built.
 - `build` (default): builds every package, runs the upgrade job and keeps the packages as workflow artifacts. Publishes nothing.
 
