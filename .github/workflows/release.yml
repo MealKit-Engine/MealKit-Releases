@@ -206,6 +206,18 @@ jobs:
           $sizes = Get-ChildItem dist -Filter *.zip | ForEach-Object { "$($_.Name) $([math]::Round($_.Length / 1MB)) MB" }
           Write-Host "::notice::${{ matrix.platform }}: $($summary -join ', '); $($sizes -join ', ')"
 
+      # Windows' own PowerShell is what a new user has: projects whose sample is fetched when they are made must work there
+      - name: New co-op and racing projects from the package (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $try = Join-Path $env:RUNNER_TEMP "try"
+          foreach ($template in "coop", "racing") {
+              powershell -NoProfile -ExecutionPolicy Bypass -File "$try\engine\tools\new_project.ps1" -Name "New_$template" -Path "$try\games51" -Template $template
+              if ($LASTEXITCODE -ne 0) { Write-Host "::error::A new $template project failed under Windows PowerShell 5.1"; exit 1 }
+              if (-not (Test-Path "$try\games51\New_$template\mealkit.project")) { Write-Host "::error::No project came out of $template"; exit 1 }
+          }
+
       # A window that is still open after 10 seconds has found its libraries, fonts and driver
       - name: Try MkManager and the tools
         if: runner.os == 'Linux'
